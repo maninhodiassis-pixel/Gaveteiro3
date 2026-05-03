@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Organizador de Gavetas</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --accent: #3498db;
+            --bg: #f4f7f6;
+            --border: #dcdde1;
+        }
+
+        body { font-family: sans-serif; background: var(--bg); margin: 0; padding: 10px; }
+        
+        .header-controls { 
+            display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; 
+            position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 10;
+        }
+
+        input[type="text"]#search { flex-grow: 1; padding: 10px; border: 1px solid var(--border); border-radius: 5px; }
+
+        .btn { 
+            padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; 
+            font-weight: bold; transition: 0.2s;
+        }
+        .btn-add { background: #27ae60; color: white; }
+        .btn-delete { background: #e74c3c; color: white; padding: 5px 10px; }
+
+        /* Tabela estilo Excel */
+        .table-container { overflow-x: auto; background: white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        
+        table { width: 100%; border-collapse: collapse; min-width: 600px; }
+        
+        th { 
+            background: var(--primary); color: white; padding: 12px; 
+            text-align: left; cursor: pointer; user-select: none;
+        }
+        th:hover { background: var(--accent); }
+
+        td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }
+        
+        input.cell-edit { 
+            width: 90%; border: none; background: transparent; padding: 5px; 
+            font-size: 14px; outline: none;
+        }
+        input.cell-edit:focus { background: #e8f0fe; border-bottom: 1px solid var(--accent); }
+
+        .img-thumb-container { 
+            width: 50px; height: 50px; border: 1px dashed #ccc; 
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+            overflow: hidden; border-radius: 4px;
+        }
+        .img-thumb-container img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* Modal e Galeria */
+        .modal { 
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.8); z-index: 100; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .modal-content { 
+            background: white; width: 90%; max-width: 500px; padding: 20px; 
+            border-radius: 10px; position: relative; max-height: 80vh; overflow-y: auto;
+        }
+        .grid-images { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; }
+        .grid-item { position: relative; }
+        .grid-item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 5px; cursor: pointer; }
+        .btn-del-img { position: absolute; top: 2px; right: 2px; background: red; color: white; border: none; border-radius: 50%; font-size: 10px; cursor: pointer; }
+
+        /* Fullscreen */
+        #fullscreen { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: black; z-index: 200; align-items: center; justify-content: center; }
+        #fullscreen img { max-width: 100%; max-height: 100%; }
+    </style>
+</head>
+<body>
+
+    <div class="header-controls">
+        <input type="text" id="search" placeholder="Pesquisar por nome..." oninput="renderTable()">
+        <button class="btn btn-add" onclick="addRow()">+ Adicionar Objeto</button>
+    </div>
+
+    <div class="table-container">
+        <table id="excelTable">
+            <thead>
+                <tr>
+                    <th onclick="sortTable('nome')">NOME ↕</th>
+                    <th>IMAGEM</th>
+                    <th onclick="sortTable('gaveta')">GAVETA ↕</th>
+                    <th>PREÇO (R$)</th>
+                    <th>QUANT.</th>
+                    <th>AÇÕES</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+
+    <!-- Modal de Galeria -->
+    <div id="imageModal" class="modal">
+        <div class="modal-content">
+            <h3>Gerenciar Imagens</h3>
+            <input type="file" id="fileInput" accept="image/*" multiple style="display:none" onchange="handleFiles(this.files)">
+            <button class="btn btn-add" onclick="document.getElementById('fileInput').click()">Adicionar da Galeria/Câmera</button>
+            <div id="imageGrid" class="grid-images"></div>
+            <br>
+            <button class="btn" onclick="closeModal()" style="background:#7f8c8d; color:white">Fechar</button>
+        </div>
+    </div>
+
+    <!-- Visualização Fullscreen -->
+    <div id="fullscreen" onclick="this.style.display='none'">
+        <img id="fullImg" src="">
+    </div>
+
+    <script>
+        let items = JSON.parse(localStorage.getItem('drawerItems')) || [];
+        let currentEditIndex = null;
+
+        function save() {
+            localStorage.setItem('drawerItems', JSON.stringify(items));
+            renderTable();
+        }
+
+        function addRow() {
+            items.push({ nome: '', imagens: [], gaveta: '', preco: '0,00', quant: '1' });
+            save();
+        }
+
+        function deleteRow(index) {
+            if (confirm("Tem certeza que deseja excluir este objeto?")) {
+                items.splice(index, 1);
+                save();
+            }
+        }
+
+        function updateData(index, field, value) {
+            items[index][field] = value;
+            localStorage.setItem('drawerItems', JSON.stringify(items));
+        }
+
+        function sortTable(field) {
+            items.sort((a, b) => a[field].toString().localeCompare(b[field].toString()));
+            renderTable();
+        }
+
+        function openImageModal(index) {
+            currentEditIndex = index;
+            document.getElementById('imageModal').style.display = 'flex';
+            renderPhotos();
+        }
+
+        function closeModal() {
+            document.getElementById('imageModal').style.display = 'none';
+            renderTable();
+        }
+
+        function handleFiles(files) {
+            Array.from(files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    items[currentEditIndex].imagens.push(e.target.result);
+                    save();
+                    renderPhotos();
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function deletePhoto(imgIndex) {
+            items[currentEditIndex].imagens.splice(imgIndex, 1);
+            save();
+            renderPhotos();
+        }
+
+        function showFull(src) {
+            document.getElementById('fullImg').src = src;
+            document.getElementById('fullscreen').style.display = 'flex';
+        }
+
+        function renderPhotos() {
+            const grid = document.getElementById('imageGrid');
+            grid.innerHTML = '';
+            items[currentEditIndex].imagens.forEach((img, idx) => {
+                grid.innerHTML += `
+                    <div class="grid-item">
+                        <img src="${img}" onclick="showFull('${img}')">
+                        <button class="btn-del-img" onclick="deletePhoto(${idx})">X</button>
+                    </div>`;
+            });
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            const searchTerm = document.getElementById('search').value.toLowerCase();
+            tbody.innerHTML = '';
+
+            items.forEach((item, index) => {
+                if (item.nome.toLowerCase().includes(searchTerm)) {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td><input class="cell-edit" value="${item.nome}" onchange="updateData(${index}, 'nome', this.value)"></td>
+                        <td>
+                            <div class="img-thumb-container" onclick="openImageModal(${index})">
+                                ${item.imagens.length > 0 ? `<img src="${item.imagens[0]}">` : '<span>+</span>'}
+                            </div>
+                        </td>
+                        <td><input class="cell-edit" value="${item.gaveta}" onchange="updateData(${index}, 'gaveta', this.value)"></td>
+                        <td><input class="cell-edit" type="text" value="${item.preco}" onchange="updateData(${index}, 'preco', this.value)"></td>
+                        <td><input class="cell-edit" type="number" value="${item.quant}" onchange="updateData(${index}, 'quant', this.value)"></td>
+                        <td><button class="btn btn-delete" onclick="deleteRow(${index})">Excluir</button></td>
+                    `;
+                    tbody.appendChild(tr);
+                }
+            });
+        }
+
+        renderTable();
+    </script>
+</body>
+</html>
